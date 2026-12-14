@@ -1,8 +1,9 @@
 # Install normally, with dependencies. No PyTorch/Transformers required.
-chromadb==1.5.9
+qdrant-client==1.20.1
 openai==2.29.0
 httpx==0.28.1
-numpy==2.2.6
+numpy==2.2.6; python_version < "3.14"
+numpy==2.3.5; python_version >= "3.14"
 PyMuPDF==1.25.5
 python-docx==1.1.2
 openpyxl==3.1.5

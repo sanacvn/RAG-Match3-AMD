@@ -8,6 +8,19 @@ from urllib.parse import urlparse
 ROOT = Path(__file__).resolve().parents[1]
 
 
+def api_key_name(base_url):
+    """Each provider gets only its own key."""
+    return "OPENROUTER_API_KEY" if urlparse(base_url).hostname == "openrouter.ai" else "OPENAI_API_KEY"
+
+
+def api_key(base_url):
+    name = api_key_name(base_url)
+    value = os.environ.get(name, "").strip()
+    if not value:
+        raise ValueError(f"Set {name} securely in .env before using {urlparse(base_url).hostname}")
+    return value
+
+
 def load_env(path=None):
     """A deliberately small dotenv reader: values only, no shell expansion."""
     path = Path(path or os.environ.get("RAG_ENV_FILE", ROOT / ".env"))
@@ -45,14 +58,12 @@ def boolean(name, default):
 class Config:
     backend: str = "transformers"
     search_backend: str = "local"
-    chroma_host: str = "api.trychroma.com"
-    chroma_tenant: str = "11afbef7-38c1-4590-93de-3dc5dc9851f9"
-    chroma_database: str = "RAG-MATCH3-AMD"
-    chroma_scope: str = ""
-    chroma_corpus_id: str = ""
-    chroma_batch_size: int = 64
-    chroma_chunk_bytes: int = 12288
-    chroma_chunks_per_document: int = 3
+    qdrant_url: str = ""
+    qdrant_scope: str = "default"
+    qdrant_corpus_id: str = ""
+    qdrant_batch_size: int = 64
+    qdrant_chunk_bytes: int = 8000
+    qdrant_chunks_per_document: int = 3
     method: str = "bm25"
     rerank: bool = False
     expand: bool = False
@@ -78,9 +89,10 @@ class Config:
     parse_timeout: float = 15
     max_file_mb: int = 100
     max_new_tokens: int = 512
-    openai_base_url: str = "https://api.openai.com/v1"
-    openai_model: str = "gpt-4.1-mini"
-    openai_vision_model: str = "gpt-4.1-mini"
+    openai_base_url: str = "https://openrouter.ai/api/v1"
+    openai_model: str = "anthropic/claude-haiku-5.5"
+    openai_vision_model: str = "anthropic/claude-haiku-5.5"
+    openai_embedding_model: str = "baai/bge-m3"
 
     @classmethod
     def read(cls):
@@ -94,14 +106,13 @@ class Config:
             raise ValueError("Unknown experiment configuration keys")
         c = cls(**values)
         c.backend = backend
-        c.search_backend = os.environ.get("RAG_SEARCH_BACKEND", "chroma" if backend == "openai" else c.search_backend)
-        for field in ("openai_base_url", "openai_model", "openai_vision_model"):
+        c.search_backend = os.environ.get("RAG_SEARCH_BACKEND", "qdrant" if backend == "openai" else c.search_backend)
+        for field in ("openai_base_url", "openai_model", "openai_vision_model", "openai_embedding_model"):
             setattr(c, field, os.environ.get(field.upper(), getattr(c, field)).strip())
-        for field, variable in (("chroma_host", "CHROMA_HOST"), ("chroma_tenant", "CHROMA_TENANT"),
-                                ("chroma_database", "CHROMA_DATABASE"), ("chroma_scope", "CHROMA_SCOPE"),
-                                ("chroma_corpus_id", "RAG_CORPUS_ID")):
-            setattr(c, field, os.environ.get(variable, getattr(c, field)))
-        for field in ("chroma_batch_size", "chroma_chunk_bytes", "chroma_chunks_per_document"):
+        for field, variable in (("qdrant_url", "QDRANT_URL"), ("qdrant_scope", "QDRANT_SCOPE"),
+                                ("qdrant_corpus_id", "RAG_CORPUS_ID")):
+            setattr(c, field, os.environ.get(variable, getattr(c, field)).strip())
+        for field in ("qdrant_batch_size", "qdrant_chunk_bytes", "qdrant_chunks_per_document"):
             setattr(c, field, int(os.environ.get(field.upper(), getattr(c, field))))
         c.socket = path_value("RAG_SOCKET", c.socket)
         for field in ("state_dir", "output_dir", "model_dir"):
@@ -119,25 +130,28 @@ class Config:
             raise ValueError("RAG_BACKEND must be transformers, extractive, or openai")
         if c.method not in {"bm25", "dense", "hybrid"}:
             raise ValueError("Retrieval method must be bm25, dense, or hybrid")
-        if backend == "openai":
-            if c.search_backend != "chroma" or c.rerank:
-                raise ValueError("OpenAI mode requires RAG_SEARCH_BACKEND=chroma and rerank=false")
+        if c.search_backend not in {"local", "qdrant"}:
+            raise ValueError("RAG_SEARCH_BACKEND must be local or qdrant")
+        if backend == "openai" and (c.search_backend != "qdrant" or c.rerank):
+            raise ValueError("OpenAI mode requires RAG_SEARCH_BACKEND=qdrant and rerank=false")
+        if backend == "openai" or c.search_backend == "qdrant":
             url = urlparse(c.openai_base_url)
             if url.scheme != "https" or not url.hostname or url.username or url.password or url.query or url.fragment:
                 raise ValueError("OPENAI_BASE_URL must be an HTTPS API URL without credentials")
-            if not c.openai_model or not c.openai_vision_model:
+            if not all((c.openai_model, c.openai_vision_model, c.openai_embedding_model)):
                 raise ValueError("OpenAI model names must not be empty")
-        if c.search_backend not in {"local", "chroma"}:
-            raise ValueError("RAG_SEARCH_BACKEND must be local or chroma")
-        if c.search_backend == "chroma":
-            if c.chroma_host != "api.trychroma.com":
-                raise ValueError("CHROMA_HOST must be api.trychroma.com for Chroma Cloud")
-            if not all((c.chroma_tenant.strip(), c.chroma_database.strip(), c.chroma_scope.strip())):
-                raise ValueError("Chroma Cloud requires CHROMA_TENANT, CHROMA_DATABASE and CHROMA_SCOPE")
-        if not 512 <= c.chroma_chunk_bytes <= 16384 or not 1 <= c.chroma_batch_size <= 256:
-            raise ValueError("Chroma chunks must be 512–16384 bytes; batch size must be 1–256")
-        if c.chroma_chunks_per_document < 1:
-            raise ValueError("CHROMA_CHUNKS_PER_DOCUMENT must be positive")
+        if c.search_backend == "qdrant":
+            url = urlparse(c.qdrant_url)
+            if not url.hostname:
+                raise ValueError("Set QDRANT_URL to your Qdrant cluster URL")
+            if url.scheme != "https" or url.username or url.password or url.query or url.fragment:
+                raise ValueError("QDRANT_URL must be an HTTPS URL without credentials")
+            if not c.qdrant_scope:
+                raise ValueError("QDRANT_SCOPE must not be empty")
+        if not 512 <= c.qdrant_chunk_bytes <= 8000 or not 1 <= c.qdrant_batch_size <= 256:
+            raise ValueError("Qdrant chunks must be 512–8000 bytes; batch size must be 1–256")
+        if c.qdrant_chunks_per_document < 1:
+            raise ValueError("QDRANT_CHUNKS_PER_DOCUMENT must be positive")
         if not 0 <= c.chunk_overlap < c.chunk_size or min(c.candidates, c.context_k, c.rrf_c, c.expansion_ids) < 1:
             raise ValueError("Invalid retrieval/chunk parameters")
         if not 0 < c.query_timeout < 30 or not 0 < c.startup_timeout < 600 or c.parse_timeout <= 0:

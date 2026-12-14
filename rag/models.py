@@ -11,7 +11,8 @@ answer (complete value only, no prose), evidence_ids (minimal necessary chunk ID
 proofs [{evidence_id, quote, role}], links [{from_id, to_id, identifier}].
 Roles: anchor connects the question's subject/event to a value or identifier; bridge
 maps an identifier; value supplies the final value; revision resolves explicitly
-documented status/date. Each quote must be copied exactly from its evidence.
+documented status/date. At least one proof MUST use role anchor: when a single
+evidence both matches the question and holds the value, label it anchor. Each quote must be copied exactly from its evidence.
 Use ONLY provided IDs. The complete answer must occur in a value/anchor quote.
 Preserve units and identifying qualifiers, including revision prefixes and fiscal year.
 For cross-file questions cite the anchor and ALL bridges as well as the value.
