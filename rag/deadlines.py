@@ -7,7 +7,7 @@ def bounded_call(deadline, function, *args, **kwargs):
     remaining = deadline - time.monotonic()
     if remaining <= 0:
         raise TimeoutError("Remote operation deadline exhausted")
-    # Chroma 1.5.9 has no public total HTTP timeout. A socket/read timeout alone
+    # The Qdrant and OpenAI SDKs expose per-request timeouts only. A socket/read timeout alone
     # also does not bound several embedding + search requests together.
     previous_handler = signal.getsignal(signal.SIGALRM)
     previous_timer = signal.getitimer(signal.ITIMER_REAL)

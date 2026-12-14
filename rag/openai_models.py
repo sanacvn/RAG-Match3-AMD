@@ -2,9 +2,9 @@
 import base64
 import io
 import json
-import os
 import time
 
+from .config import api_key, api_key_name
 from .deadlines import bounded_call
 from .models import SYSTEM, decode_json
 
@@ -17,10 +17,8 @@ def openai_identities(config):
 class OpenAIModels:
     def __init__(self, config):
         from openai import OpenAI
-        if not os.environ.get("OPENAI_API_KEY", "").strip():
-            raise ValueError("Set OPENAI_API_KEY in .env before using the OpenAI backend")
         self.config = config
-        self.client = OpenAI(api_key=os.environ["OPENAI_API_KEY"], base_url=config.openai_base_url, max_retries=0)
+        self.client = OpenAI(api_key=api_key(config.openai_base_url), base_url=config.openai_base_url, max_retries=0)
         self.identities = openai_identities(config)
 
     def _complete(self, model, messages, deadline, limit, json_output=False):
@@ -28,6 +26,9 @@ class OpenAIModels:
         if remaining <= 0:
             raise TimeoutError("LLM deadline exhausted")
         options = {"response_format": {"type": "json_object"}} if json_output else {}
+        # Hidden reasoning spends the output budget and the query deadline.
+        if api_key_name(self.config.openai_base_url) == "OPENROUTER_API_KEY":
+            options["extra_body"] = {"reasoning": {"enabled": False}}
         # No retries consuming the query budget; operational failures remain
         # failures instead of turning into plausible ungrounded answers.
         response = bounded_call(
@@ -35,7 +36,7 @@ class OpenAIModels:
             model=model, messages=messages, max_completion_tokens=limit, **options)
         choice = response.choices[0]
         if choice.finish_reason != "stop" or choice.message.content is None:
-            raise ValueError("LLM returned an incomplete or refused response")
+            raise ValueError(f"LLM returned an incomplete or refused response ({choice.finish_reason})")
         return choice.message.content
 
     def answer(self, query, evidence, deadline):
@@ -63,4 +64,4 @@ class OpenAIModels:
                               min(deadline, time.monotonic() + self.config.parse_timeout), 1024).strip()
 
     def metrics(self):
-        return {"peak_vram_bytes": None, "llm_provider": "openai", "llm_model": self.config.openai_model}
+        return {"peak_vram_bytes": None, "llm_provider": self.config.openai_base_url, "llm_model": self.config.openai_model}

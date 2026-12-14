@@ -14,8 +14,8 @@ class Pipeline:
     def __init__(self, config):
         self.started = time.monotonic()
         self.config = config
-        if config.search_backend == "chroma":
-            from .chroma_search import require_credentials
+        if config.search_backend == "qdrant":
+            from .qdrant_search import require_credentials
             require_credentials()
         if config.backend == "openai":
             from .openai_models import OpenAIModels
@@ -56,11 +56,11 @@ class Pipeline:
         before = fingerprint(root)
         evidence, manifest = parse_corpus(root, self.config, self.models.vision, deadline)
         atomic_json(self.state / "manifest.json", {"corpus": str(root), "files": manifest})
-        if self.config.search_backend == "chroma":
-            from .chroma_search import CloudRetriever, cloud_chunks, revision_for
-            evidence = cloud_chunks(evidence, self.config.chroma_chunk_bytes)
+        if self.config.search_backend == "qdrant":
+            from .qdrant_search import QdrantRetriever, split_chunks, revision_for
+            evidence = split_chunks(evidence, self.config.qdrant_chunk_bytes)
             revision = revision_for(before, self.config, self.models.identities)
-            retriever = CloudRetriever(evidence, self.config, self.models, root, revision, deadline)
+            retriever = QdrantRetriever(evidence, self.config, self.models, root, revision, deadline)
         else:
             retriever = Retriever(evidence, self.config, self.models)
         retriever.build_dense()
@@ -73,12 +73,12 @@ class Pipeline:
             import numpy as np
             np.save(self.state / "dense.npy", retriever.vectors, allow_pickle=False)
         self.generation += 1
-        snapshot = {"schema": 2 if self.config.search_backend == "chroma" else 1,
+        snapshot = {"schema": 2 if self.config.search_backend == "qdrant" else 1,
                     "corpus": str(root), "fingerprint": after,
                     "config_signature": self.config.signature(), "generation": self.generation,
                     "models": self.models.identities, "evidence": [e.to_dict() for e in evidence]}
-        if self.config.search_backend == "chroma":
-            snapshot["chroma"] = retriever.store.snapshot()
+        if self.config.search_backend == "qdrant":
+            snapshot["qdrant"] = retriever.store.snapshot()
         atomic_json(self.state / "index.json", snapshot)
         self.retriever, self.root, self.corpus_fingerprint = retriever, root, after
         self.indexed_this_boot = True
@@ -86,8 +86,8 @@ class Pipeline:
                  "model_load_seconds": self.model_load_seconds,
                  "startup_elapsed_seconds": time.monotonic()-self.started,
                  "generation": self.generation, **self.models.metrics()}
-        if self.config.search_backend == "chroma":
-            stats.update(chroma=retriever.store.snapshot(), uploaded_chunks=retriever.uploaded)
+        if self.config.search_backend == "qdrant":
+            stats.update(qdrant=retriever.store.snapshot(), uploaded_chunks=retriever.uploaded)
         atomic_json(self.state / "startup.json", stats)
         return stats
 
@@ -108,14 +108,14 @@ class Pipeline:
             if vectors.shape[0] != len(snapshot["evidence"]):
                 return False
         evidence = [Evidence(**e) for e in snapshot["evidence"]]
-        if self.config.search_backend == "chroma":
-            from .chroma_search import CloudRetriever, revision_for
-            cloud = snapshot.get("chroma")
-            if not cloud or cloud["revision"] != revision_for(snapshot["fingerprint"], self.config, self.models.identities):
+        if self.config.search_backend == "qdrant":
+            from .qdrant_search import QdrantRetriever, revision_for
+            stored = snapshot.get("qdrant")
+            if not stored or stored["revision"] != revision_for(snapshot["fingerprint"], self.config, self.models.identities):
                 return False
             deadline = self.started + self.config.startup_timeout
-            retriever = CloudRetriever(evidence, self.config, self.models, root, cloud["revision"], deadline)
-            if retriever.store.snapshot() != cloud or not retriever.store.complete(deadline):
+            retriever = QdrantRetriever(evidence, self.config, self.models, root, stored["revision"], deadline)
+            if retriever.store.snapshot() != stored or not retriever.store.complete(deadline):
                 return False
             self.retriever = retriever
         else:

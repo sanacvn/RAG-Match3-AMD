@@ -1,5 +1,4 @@
-"""Real OpenAI SDK through a local HTTP boundary, plus existing Chroma SDK."""
-from dataclasses import replace
+"""Real OpenAI SDK through a local HTTP boundary, with the in-memory Qdrant engine."""
 import json
 import os
 from pathlib import Path
@@ -9,9 +8,8 @@ import unittest
 from unittest.mock import patch
 
 try:
-    import httpx
     import openai
-    from test_chroma import SDKTransport
+    from test_qdrant import QdrantCase
 except ImportError as exc:
     raise unittest.SkipTest("Install requirements-cloud.txt for OpenAI tests") from exc
 
@@ -19,71 +17,18 @@ from rag.config import Config, load_env
 from rag.openai_models import OpenAIModels
 from rag.pipeline import Pipeline
 from rag.schema import Evidence
-from scripts.migrate_chroma import main as migrate
 
 
-class OpenAITests(unittest.TestCase):
-    def setUp(self):
-        self.temp = tempfile.TemporaryDirectory()
-        self.root = Path(self.temp.name)
-        self.env = patch.dict(os.environ, {
-            "RAG_ENV_FILE": str(self.root / "none.env"), "RAG_BACKEND": "openai",
-            "RAG_SEARCH_BACKEND": "chroma", "RAG_CONFIG": "configs/cloud.json", "CHROMA_SCOPE": "test-user",
-            "CHROMA_API_KEY": "chroma-test-only", "OPENAI_API_KEY": "openai-test-only",
-            "RAG_STATE_DIR": str(self.root / "state"), "RAG_OUTPUT_DIR": str(self.root / "output"),
-            "RAG_MODEL_DIR": str(self.root / "models"), "RAG_DEVICE": "cpu", "RAG_REQUIRE_ROCM": "false"})
-        self.env.start()
-        self.config = Config.read()
-        self.requests = []
-        self.status = 200
-        self.finish = "stop"
-        self.false_quote = False
-        self.http = patch("httpx.Client.send", autospec=True, side_effect=self.send)
-        self.http.start()
-        self.transport = SDKTransport()
-        self.embeddings = patch("httpx.Client.post", side_effect=self.transport.post_embeddings)
-        self.embeddings.start()
-        self.connection = patch("rag.chroma_search.connect", return_value=self.transport)
-        self.connection.start()
-
-    def tearDown(self):
-        self.connection.stop()
-        self.embeddings.stop()
-        self.http.stop()
-        self.env.stop()
-        self.temp.cleanup()
-
-    def send(self, client, request, **kwargs):
-        payload = json.loads(request.content)
-        self.requests.append(payload)
-        if self.status != 200:
-            return httpx.Response(self.status, request=request, json={"error": {"message": "unavailable", "type": "server_error"}})
-        content = payload["messages"][-1]["content"]
-        if isinstance(content, list):
-            text = "batch timeout: 235"
-        else:
-            item = json.loads(content)["evidence"][0]
-            text = json.dumps({"answer": "235", "evidence_ids": [item["chunk_id"]],
-                "proofs": [{"evidence_id": item["chunk_id"], "quote": "invented quote" if self.false_quote else item["content"],
-                            "role": "anchor"}], "links": []})
-        return httpx.Response(200, request=request, json={"id": "test", "object": "chat.completion",
-            "created": 1, "model": payload["model"], "choices": [{"index": 0, "finish_reason": self.finish,
-            "message": {"role": "assistant", "content": text}}]})
-
-    def corpus(self):
-        root = self.root / "corpus"
-        root.mkdir()
-        (root / "record.txt").write_text("batch timeout: 235")
-        return root
-
+class OpenAITests(QdrantCase):
     def test_config_file_exists_and_openai_is_supported(self):
-        self.assertEqual((self.config.backend, self.config.search_backend, self.config.method), ("openai", "chroma", "hybrid"))
-        self.assertEqual(self.config.openai_model, "gpt-4.1-mini")
+        self.assertEqual((self.config.backend, self.config.search_backend, self.config.method), ("openai", "qdrant", "hybrid"))
+        self.assertEqual((self.config.openai_model, self.config.openai_vision_model, self.config.openai_embedding_model),
+                         ("anthropic/claude-haiku-5.5", "anthropic/claude-haiku-5.5", "baai/bge-m3"))
         os.environ["OPENAI_MODEL"] = "another-model"
         self.assertNotEqual(Config.read().signature(), self.config.signature())
-        self.assertNotIn("openai-test-only", repr(self.config))
+        self.assertNotIn("openrouter-test-only", repr(self.config))
 
-    def test_pipeline_uses_openai_with_chroma_and_restores_without_local_models(self):
+    def test_pipeline_uses_openai_with_qdrant_and_restores_without_local_models(self):
         corpus = self.corpus()
         with patch("rag.pipeline.LocalModels", side_effect=AssertionError("No local weights should load")):
             pipeline = Pipeline(self.config)
@@ -91,9 +36,28 @@ class OpenAITests(unittest.TestCase):
             result, _ = pipeline.query(corpus, "What is the batch timeout?", time.monotonic() + 10)
             self.assertEqual(result, {"answer": "235", "citations": ["record.txt"]})
             self.assertTrue(Pipeline(self.config).restore())
-        self.assertTrue(self.transport.embedding_requests)
-        self.assertTrue(self.transport.searches)
+        self.assertTrue(self.embedding_requests)
         self.assertEqual(self.requests[-1]["response_format"], {"type": "json_object"})
+
+    def test_each_provider_only_receives_its_own_key(self):
+        corpus = self.corpus()
+        pipeline = Pipeline(self.config)
+        pipeline.index(corpus, time.monotonic() + 10)
+        pipeline.query(corpus, "What is the batch timeout?", time.monotonic() + 10)
+        self.assertEqual(set(self.keys), {("openrouter.ai", "Bearer openrouter-test-only")})
+        self.keys.clear()
+        os.environ["OPENAI_BASE_URL"] = "https://api.openai.com/v1"
+        OpenAIModels(Config.read()).answer("timeout?", [Evidence("a", "record.txt", "batch timeout: 235", ".txt")],
+                                           time.monotonic() + 5)
+        self.assertEqual(self.keys, [("api.openai.com", "Bearer openai-test-only")])
+
+    def test_openrouter_requests_disable_reasoning_tokens(self):
+        evidence = [Evidence("a", "record.txt", "batch timeout: 235", ".txt")]
+        OpenAIModels(self.config).answer("timeout?", evidence, time.monotonic() + 5)
+        self.assertEqual(self.requests[-1]["reasoning"], {"enabled": False})
+        os.environ["OPENAI_BASE_URL"] = "https://api.openai.com/v1"
+        OpenAIModels(Config.read()).answer("timeout?", evidence, time.monotonic() + 5)
+        self.assertNotIn("reasoning", self.requests[-1])
 
     def test_false_llm_quote_is_rejected(self):
         corpus = self.corpus()
@@ -122,8 +86,8 @@ class OpenAITests(unittest.TestCase):
         self.assertTrue(self.requests[-1]["messages"][0]["content"][1]["image_url"]["url"].startswith("data:image/png;base64,"))
 
     def test_missing_key_and_invalid_config_errors(self):
-        os.environ["OPENAI_API_KEY"] = ""
-        with self.assertRaisesRegex(ValueError, "OPENAI_API_KEY"): OpenAIModels(self.config)
+        os.environ["OPENROUTER_API_KEY"] = ""
+        with self.assertRaisesRegex(ValueError, "OPENROUTER_API_KEY"): OpenAIModels(self.config)
         os.environ["OPENAI_BASE_URL"] = "http://unsafe.example/v1"
         with self.assertRaisesRegex(ValueError, "HTTPS"): Config.read()
         os.environ["OPENAI_BASE_URL"] = self.config.openai_base_url
@@ -138,17 +102,6 @@ class OpenAITests(unittest.TestCase):
         path.write_text('# comment\nOPENAI_API_KEY: secret-not-to-print\n')
         with self.assertRaisesRegex(ValueError, "line 2") as caught: load_env(path)
         self.assertNotIn("secret-not-to-print", str(caught.exception))
-
-    def test_snapshot_migration_updates_llm_identity_and_can_restore(self):
-        corpus = self.corpus()
-        old = Pipeline(replace(self.config, backend="extractive"))
-        old.index(corpus, time.monotonic() + 10)
-        source = Path(self.config.state_dir, "index.json")
-        output = self.root / "migrated.json"
-        self.assertEqual(migrate(["--snapshot", str(source), "--output", str(output)]), 0)
-        self.assertEqual(json.loads(output.read_text())["models"][0]["model"], "gpt-4.1-mini")
-        source.write_bytes(output.read_bytes())
-        self.assertTrue(Pipeline(self.config).restore())
 
 
 if __name__ == "__main__":
