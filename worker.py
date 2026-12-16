@@ -60,11 +60,11 @@ def main():
                         seconds = min(config.startup_timeout, float(message["expires_at"])-time.time())
                         stats = pipeline.index(message["corpus"], time.monotonic()+max(0, seconds))
                         response = {"ok": True, "stats": stats}
-                    elif op == "query":
+                    elif op in {"query", "chat"}:
                         seconds = min(config.query_timeout-1, float(message["expires_at"])-time.time())
                         if seconds <= 0:
                             raise TimeoutError("Request expired while queued")
-                        result, trace = pipeline.query(message["corpus"], message["query"], time.monotonic()+seconds)
+                        result, trace = getattr(pipeline, op)(message["corpus"], message["query"], time.monotonic()+seconds)
                         response = {"ok": True, "output": result, "trace": trace}
                     else:
                         raise ValueError("Unknown worker operation")

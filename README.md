@@ -8,6 +8,22 @@ Jawaban/vision dapat memakai OpenRouter atau Transformers lokal; GPU AMD belum d
 Container submission **belum siap dinyatakan lulus**: base image wajib, aturan umum,
 starter kit, aturan bobot/network, dan hardware evaluator belum tersedia.
 
+## Hasil evaluasi
+
+End-to-end dengan OpenRouter dan Qdrant Cloud pada holdout sintetis 20 soal
+(19 bisa dijawab, 1 tidak). Perbaikan prompt hanya memakai set development.
+
+| Holdout, 20 soal | Hybrid | Dense | BM25 |
+|---|---|---|---|
+| Jawaban dan sitasi benar | 90% | 85% | 90% |
+| Sumber benar masuk konteks (6 chunk) | 100% | 97,4% | 100% |
+| Jawaban dikarang pada soal tanpa jawaban | 0 | 0 | 0 |
+| Waktu per soal, p95 | 2,9 detik | 2,9 detik | 1,9 detik |
+
+Data kecil dan satu templat, sehingga tidak mewakili akurasi pada dokumen nyata.
+Hybrid tidak lebih baik dari BM25 di data ini. Rincian ada di
+[dokumentasi end-to-end](docs/END_TO_END_ID.md).
+
 ## OpenRouter untuk jawaban, vision dan embedding (tanpa PyTorch lokal)
 
 Profil `.env.example` sekarang memakai `RAG_BACKEND=openai` dan
@@ -186,6 +202,15 @@ memaksa rebuild. Worker/model yang
 konfigurasinya sama tetap digunakan. Jalankan permintaan secara berurutan karena
 worker memiliki satu indeks aktif.
 
+Untuk pertanyaan rangkuman atau daftar, tambahkan `--chat` (hanya backend `openai`):
+
+```bash
+python ask.py --chat '/path/dokumen.pdf' 'anggotanya siapa aja?'
+```
+
+Mode chat menjawab bebas dari potongan dokumen teratas. Jawabannya tidak diverifikasi
+kutipan, jadi bisa keliru, dan tidak menghasilkan file JSON submission.
+
 Untuk uji CPU teks sederhana, gunakan `python ask.py --diagnostic '/path/file.txt'`
 atau `ask --diagnostic '/path/file.txt'`. Ini memakai extractive/BM25, bukan generator
 AI, dan tidak membaca gambar. Mode normal memakai konfigurasi `.env` dan memerlukan
@@ -343,7 +368,8 @@ atau kode dari corpus. Development seed 20261011 dan holdout baru 20261023 terpi
 Holdout awal 20261019 menjadi development setelah memperlihatkan bug format
 diagnostik CSV; tidak digunakan sebagai holdout final.
 
-Hasil aktual dan batasnya ada di [docs/VALIDATION.md](docs/VALIDATION.md). Eksperimen
+[docs/VALIDATION.md](docs/VALIDATION.md) mencatat run offline lama (BM25 extractive,
+tanpa LLM); hasil terbaru ada di bagian [Hasil evaluasi](#hasil-evaluasi). Eksperimen
 E0–E5 dengan generator nyata semuanya **belum diuji**.
 
 ## Container dan persiapan AMD

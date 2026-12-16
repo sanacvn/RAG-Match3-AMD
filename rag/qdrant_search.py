@@ -194,7 +194,10 @@ class QdrantStore:
         if not self.ids:
             return []
         c = self.config
-        current = models.Filter(must=[models.FieldCondition(key="revision", match=models.MatchValue(value=self.revision))])
+        # Restrict to this index's own points: a rebuild of the same revision can leave others
+        # behind, because image transcription differs between runs.
+        current = models.Filter(must=[models.FieldCondition(key="revision", match=models.MatchValue(value=self.revision)),
+                                      models.HasIdCondition(has_id=self.ids)])
         dense = self.embedder.embed([query], deadline)[0] if c.method != "bm25" else None
         sparse = sparse_vector(query, query=True) if c.method != "dense" else None
         if c.method == "hybrid":

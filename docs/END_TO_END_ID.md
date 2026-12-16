@@ -456,11 +456,20 @@ sequenceDiagram
     A-->>U: Jawaban dan sumber
 ```
 
-Dua percobaan nyata menunjukkan perilaku penting:
+## Real case
+
+Hasil eksekusi nyata di Terminal macOS, dengan pertanyaan bahasa sehari-hari.
+
+![Terminal: pertanyaan "hari ke 8 ngapain" dijawab dengan sumber AI_Eng.docx](images/real-case.png)
+
+Pertanyaan tidak memakai kata "materi", tetapi baris yang benar tetap ditemukan dan jawabannya lolos validasi. Indeks yang sudah ada dipakai ulang, sehingga dokumen tidak diindeks lagi.
+
+Percobaan lain pada dokumen yang sama:
 
 | Pertanyaan | Hasil |
 |---|---|
-| `apa materi Hari 8?` | Terjawab: "Install LangChain — kenalan struktur library, LCEL (LangChain Expression Language)" |
+| `hari ke 8 ngapain` | Terjawab (contoh di atas) |
+| `apa materi Hari 8?` | Terjawab, jawaban sama |
 | `apa materi di bulan 1 hari ke 8?` | Ditolak |
 
 Penyebab penolakan: judul `BULAN 1` berada jauh di atas baris `Hari 8`, sehingga tidak ada satu chunk pun yang menyatakan Hari 8 termasuk bulan 1. Model memilih tidak menjawab (lihat bagian 13).

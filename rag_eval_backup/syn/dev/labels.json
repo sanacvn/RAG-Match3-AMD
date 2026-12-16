@@ -1,0 +1,201 @@
+[
+  {
+    "query_id": "synthetic_01",
+    "query": "What is the PX-703 register 0?",
+    "expected_answer": "V-55431",
+    "expected_citations": [
+      "notes/record-0.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_02",
+    "query": "What is the PX-703 register 1?",
+    "expected_answer": "V-74979",
+    "expected_citations": [
+      "notes/record-1.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_03",
+    "query": "What is the PX-703 register 2?",
+    "expected_answer": "V-54303",
+    "expected_citations": [
+      "notes/record-2.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_04",
+    "query": "What is the PX-703 register 3?",
+    "expected_answer": "V-46560",
+    "expected_citations": [
+      "notes/record-3.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_05",
+    "query": "What is the PX-703 register 4?",
+    "expected_answer": "V-17189",
+    "expected_citations": [
+      "notes/record-4.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_06",
+    "query": "What is the PX-703 register 5?",
+    "expected_answer": "V-15243",
+    "expected_citations": [
+      "notes/record-5.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_07",
+    "query": "What is the PX-703 register 6?",
+    "expected_answer": "V-56943",
+    "expected_citations": [
+      "notes/record-6.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_08",
+    "query": "What is the PX-703 register 7?",
+    "expected_answer": "V-72906",
+    "expected_citations": [
+      "notes/record-7.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_09",
+    "query": "What is the PX-703 register 8?",
+    "expected_answer": "V-14873",
+    "expected_citations": [
+      "notes/record-8.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_10",
+    "query": "What is the PX-703 register 9?",
+    "expected_answer": "V-11919",
+    "expected_citations": [
+      "notes/record-9.txt"
+    ],
+    "answerable": true,
+    "category": "key_value"
+  },
+  {
+    "query_id": "synthetic_11",
+    "query": "When does PX-703 enter customer sampling?",
+    "expected_answer": "Q3 FY32",
+    "expected_citations": [
+      "tables/plan.docx"
+    ],
+    "answerable": true,
+    "category": "docx_table"
+  },
+  {
+    "query_id": "synthetic_12",
+    "query": "What is the field replaceable fan part number for PX-703?",
+    "expected_answer": "FAN-8396-R",
+    "expected_citations": [
+      "tables/parts.xlsx"
+    ],
+    "answerable": true,
+    "category": "xlsx_second_sheet"
+  },
+  {
+    "query_id": "synthetic_13",
+    "query": "Which firmware version fixed ticket BUG-5955?",
+    "expected_answer": "9.2.3",
+    "expected_citations": [
+      "tables/fixes.csv"
+    ],
+    "answerable": true,
+    "category": "csv"
+  },
+  {
+    "query_id": "synthetic_14",
+    "query": "Which firmware fixed the thermal throttle defect in the production log for PX-703?",
+    "expected_answer": "9.2.3",
+    "expected_citations": [
+      "events/run.log",
+      "tables/fixes.csv"
+    ],
+    "answerable": true,
+    "category": "cross_file"
+  },
+  {
+    "query_id": "synthetic_15",
+    "query": "What is the default batch timeout in seconds for PX-703?",
+    "expected_answer": "270",
+    "expected_citations": [
+      "source/service.py"
+    ],
+    "answerable": true,
+    "category": "python"
+  },
+  {
+    "query_id": "synthetic_16",
+    "query": "What is the current maximum junction temperature of PX-703?",
+    "expected_answer": "80",
+    "expected_citations": [
+      "notes/current.pdf"
+    ],
+    "answerable": true,
+    "category": "revision"
+  },
+  {
+    "query_id": "synthetic_17",
+    "query": "What was the maximum junction temperature in the withdrawn specification for PX-703?",
+    "expected_answer": "71",
+    "expected_citations": [
+      "archive/historic.pdf"
+    ],
+    "answerable": true,
+    "category": "historical_revision"
+  },
+  {
+    "query_id": "synthetic_18",
+    "query": "What board revision is printed on the asset photograph?",
+    "expected_answer": "REV-D1",
+    "expected_citations": [
+      "drawings/board.jpg"
+    ],
+    "answerable": true,
+    "category": "image"
+  },
+  {
+    "query_id": "synthetic_19",
+    "query": "Which pin carries THERM_ALERT# for PX-703?",
+    "expected_answer": "C17",
+    "expected_citations": [
+      "drawings/pins.png"
+    ],
+    "answerable": true,
+    "category": "image"
+  },
+  {
+    "query_id": "synthetic_20",
+    "query": "What is the unit price of PX-703 at 20000 units?",
+    "expected_answer": "",
+    "expected_citations": [],
+    "answerable": false,
+    "category": "unanswerable"
+  }
+]

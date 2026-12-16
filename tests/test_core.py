@@ -172,6 +172,47 @@ class ParserTests(unittest.TestCase):
             self.assertTrue(any(e.location.get("page") == 1 for e in items))
             self.assertTrue(all(len(e.chunk_id)==24 and not e.source_path.startswith("/") for e in items))
 
+    def test_pdf_figure_is_transcribed_alone_with_its_heading(self):
+        import pymupdf
+        from PIL import Image
+        with tempfile.TemporaryDirectory() as temp:
+            temp=Path(temp)
+            corpus=temp/"corpus"
+            corpus.mkdir()
+            Image.new("RGB",(300,100),"black").save(temp/"shot.png")
+            pdf=pymupdf.open()
+            page=pdf.new_page()
+            page.insert_text((60,80), "Real case")
+            page.insert_image(pymupdf.Rect(60,100,360,200), filename=temp/"shot.png")
+            pdf.save(corpus/"doc.pdf")
+            pdf.close()
+            sizes=[]
+            def fake_vision(path, deadline):
+                with Image.open(path) as image:
+                    sizes.append(image.size)
+                return "hari ke 8 ngapain"
+            items,_=parse_corpus(corpus,config_at(temp),fake_vision,time.monotonic()+30)
+            self.assertEqual(sizes,[(900,300)])
+            figure=[e.content for e in items if "hari ke 8" in e.content]
+            self.assertEqual(len(figure),1)
+            self.assertIn("Real case",figure[0])
+
+    def test_pdf_columns_are_not_interleaved(self):
+        import pymupdf
+        with tempfile.TemporaryDirectory() as temp:
+            temp=Path(temp)
+            corpus=temp/"corpus"
+            corpus.mkdir()
+            pdf=pymupdf.open()
+            page=pdf.new_page()
+            page.insert_text((40,80), "Kelompok terdiri atas Ivan\ndan Alia. Keduanya imple-\nmentasi model.")
+            page.insert_text((330,80), "Ukuran berkas 88 MB\npada laptop pengujian\nbukan server publik.")
+            pdf.save(corpus/"paper.pdf")
+            pdf.close()
+            items,_=parse_corpus(corpus,config_at(temp),lambda *_:"",time.monotonic()+30)
+            text=" ".join(" ".join(e.content for e in items).split())
+            self.assertIn("Kelompok terdiri atas Ivan dan Alia. Keduanya implementasi model.",text)
+
     def test_parse_timeout_continues(self):
         with tempfile.TemporaryDirectory() as temp:
             temp=Path(temp)
