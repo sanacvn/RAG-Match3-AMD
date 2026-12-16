@@ -129,13 +129,34 @@ class Pipeline:
         return (self.retriever is not None and root == self.root
                 and fingerprint(root) == self.corpus_fingerprint)
 
-    def query(self, corpus, query, deadline):
-        start = time.monotonic()
+    def _active_root(self, corpus):
         root = self._root(corpus)
         if self.retriever is None or root != self.root:
             raise ValueError("Corpus has no active index; invoke --index for this corpus first")
         if fingerprint(root) != self.corpus_fingerprint:
             raise ValueError("Corpus changed since indexing; invoke --index again")
+        return root
+
+    def chat(self, corpus, query, deadline):
+        """Free-form answer over the retrieved chunks. Not quote-validated; never the submission path."""
+        if not hasattr(self.models, "chat"):
+            raise ValueError("Chat mode requires RAG_BACKEND=openai")
+        self._active_root(corpus)
+        candidates, _ = self.retriever.search(query, deadline)
+        answer = self.models.chat(query, candidates, deadline) if candidates else ""
+        sources = []
+        for e in candidates:
+            page = e.location.get("page")
+            label = e.source_path + (f" hal. {page}" if page else "")
+            if label not in sources:
+                sources.append(label)
+        trace = {"query": query, "generation": self.generation, "reason": "chat",
+                 "candidate_ids": [e.chunk_id for e in candidates]}
+        return {"answer": answer, "sources": sources}, trace
+
+    def query(self, corpus, query, deadline):
+        start = time.monotonic()
+        root = self._active_root(corpus)
         candidates, retrieval = self.retriever.search(query, deadline)
         retrieved_at = time.monotonic()
         internal = self.models.answer(query, candidates, deadline) if candidates else {"answer": ""}

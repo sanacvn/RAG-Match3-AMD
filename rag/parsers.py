@@ -106,7 +106,8 @@ def parse_native(path, scratch):
             if doc.needs_pass:
                 raise PermissionError("Encrypted PDF: no password supplied")
             for n, page in enumerate(doc, 1):
-                text = page.get_text(sort=True)
+                # Content-stream order keeps columns apart; sorting by position interleaves them.
+                text = page.get_text(flags=pymupdf.TEXTFLAGS_TEXT | pymupdf.TEXT_DEHYPHENATE)
                 add(text, {"page": n})
                 # Tables preserve header/value relationships alongside page prose.
                 try:
@@ -118,11 +119,26 @@ def parse_native(path, scratch):
                                 add(_table(headers, [str(x or "") for x in row]), {"page": n, "table": t, "row": r}, True)
                 except (AttributeError, ValueError):
                     pass
-                # A scan or a page with figures gets vision during indexing.
-                if not text.strip() or page.get_images():
-                    target = Path(scratch, f"page-{n}.png")
-                    page.get_pixmap(matrix=pymupdf.Matrix(1.5, 1.5)).save(target)
-                    images.append({"path": str(target), "location": {"page": n, "region": "whole_page"}})
+                # Scans are read whole. On pages with text, each figure is cropped and read
+                # alone: whole-page transcription overflows the output limit or skips figures.
+                if not text.strip():
+                    jobs = [(None, "", {"page": n, "region": "whole_page"})]
+                else:
+                    jobs = []
+                    blocks = [b for b in page.get_text("blocks", sort=True) if b[6] == 0]
+                    for info in page.get_image_info():
+                        clip = pymupdf.Rect(info["bbox"]) & page.rect
+                        # Skip bullets, rules and other decorations.
+                        if clip.width < 32 or clip.height < 32:
+                            continue
+                        # Text just above (heading, caption) lets a question find the figure.
+                        above = [b[4].strip() for b in blocks if b[3] <= clip.y0 + 2]
+                        jobs.append((clip, "\n".join(above[-2:]), {"page": n, "region": f"figure_{len(jobs)+1}"}))
+                for i, (clip, context, location) in enumerate(jobs):
+                    target = Path(scratch, f"page-{n}-{i}.png")
+                    scale = 1.5 if clip is None else 3
+                    page.get_pixmap(matrix=pymupdf.Matrix(scale, scale), clip=clip).save(target)
+                    images.append({"path": str(target), "context": context, "location": location})
     elif suffix in {".png", ".jpg", ".jpeg"}:
         images.append({"path": str(path), "location": {"region": "whole_image"}})
     return {"units": units, "images": images}
@@ -192,6 +208,8 @@ def parse_corpus(root, config, vision, deadline):
                     try:
                         content = vision(Path(job["path"]), deadline)
                         if content:
+                            if job.get("context"):
+                                content = job["context"] + "\nIsi gambar:\n" + content
                             units.append({"content": content, "location": job["location"], "structured": True})
                         else:
                             failures.append("image unreadable or vision disabled")

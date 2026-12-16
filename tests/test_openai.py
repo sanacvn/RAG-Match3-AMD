@@ -59,6 +59,28 @@ class OpenAITests(QdrantCase):
         OpenAIModels(Config.read()).answer("timeout?", evidence, time.monotonic() + 5)
         self.assertNotIn("reasoning", self.requests[-1])
 
+    def test_chat_returns_free_text_with_read_locations(self):
+        corpus = self.corpus()
+        pipeline = Pipeline(self.config)
+        pipeline.index(corpus, time.monotonic() + 10)
+        with patch.object(pipeline.models, "_complete", return_value=" Timeout-nya 235. ") as complete:
+            result, trace = pipeline.chat(corpus, "What is the batch timeout?", time.monotonic() + 10)
+        self.assertEqual(result["answer"], "Timeout-nya 235.")
+        self.assertIn("record.txt", " ".join(result["sources"]))
+        self.assertIn("235", complete.call_args.args[1][1]["content"])
+        self.assertEqual(trace["reason"], "chat")
+
+    def test_reindex_ignores_stale_points_from_a_different_transcription(self):
+        from PIL import Image
+        corpus = self.corpus()
+        Image.new("RGB", (20, 20)).save(corpus / "shot.png")
+        pipeline = Pipeline(self.config)
+        for text in ("label: first reading", "label: second reading"):
+            with patch.object(pipeline.models, "vision", return_value=text):
+                pipeline.index(corpus, time.monotonic() + 10)
+        found, _ = pipeline.retriever.search("label reading", time.monotonic() + 10)
+        self.assertNotIn("first reading", " ".join(e.content for e in found))
+
     def test_false_llm_quote_is_rejected(self):
         corpus = self.corpus()
         pipeline = Pipeline(self.config)

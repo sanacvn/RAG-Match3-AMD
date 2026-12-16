@@ -55,6 +55,8 @@ def main(argv=None):
     parser.add_argument("question", nargs="?", help="Pertanyaan; jika kosong, diminta lewat terminal")
     parser.add_argument("--diagnostic", action="store_true", help="Mode extractive CPU untuk uji teks sederhana")
     parser.add_argument("--reindex", action="store_true", help="Bangun ulang indeks meskipun dokumen belum berubah")
+    parser.add_argument("--chat", action="store_true",
+                        help="Jawaban bebas/rangkuman; tidak diverifikasi kutipan")
     args = parser.parse_args(argv)
     try:
         source = args.path.expanduser().resolve(strict=True)
@@ -89,6 +91,19 @@ def main(argv=None):
                 return indexed.returncode
         else:
             print("Menggunakan indeks yang sudah tersedia.", file=sys.stderr)
+        if args.chat:
+            response = request(config.socket, {"op": "chat", "corpus": str(corpus.resolve()), "query": question,
+                                               "config_signature": config.signature(),
+                                               "expires_at": time.time()+config.query_timeout-1},
+                               config.query_timeout)
+            if not response["ok"]:
+                hint = " Matikan worker lama lalu ulangi." if "Unknown worker operation" in response["error"] else ""
+                raise RuntimeError(response["error"] + hint)
+            print("Jawaban (mode chat, tidak diverifikasi):")
+            print(response["output"]["answer"] or "Tidak ada potongan dokumen yang cocok.")
+            if response["output"]["sources"]:
+                print("Potongan yang dibaca: " + ", ".join(response["output"]["sources"]))
+            return 0
         queried = subprocess.run(cli + ["--corpus", str(corpus), "--query-id", query_id,
                                        "--query", question], cwd=ROOT)
         if queried.returncode:

@@ -202,6 +202,15 @@ memaksa rebuild. Worker/model yang
 konfigurasinya sama tetap digunakan. Jalankan permintaan secara berurutan karena
 worker memiliki satu indeks aktif.
 
+Untuk pertanyaan rangkuman atau daftar, tambahkan `--chat` (hanya backend `openai`):
+
+```bash
+python ask.py --chat '/path/dokumen.pdf' 'anggotanya siapa aja?'
+```
+
+Mode chat menjawab bebas dari potongan dokumen teratas. Jawabannya tidak diverifikasi
+kutipan, jadi bisa keliru, dan tidak menghasilkan file JSON submission.
+
 Untuk uji CPU teks sederhana, gunakan `python ask.py --diagnostic '/path/file.txt'`
 atau `ask --diagnostic '/path/file.txt'`. Ini memakai extractive/BM25, bukan generator
 AI, dan tidak membaca gambar. Mode normal memakai konfigurasi `.env` dan memerlukan
